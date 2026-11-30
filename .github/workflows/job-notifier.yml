@@ -1,0 +1,68 @@
+
+name: Oracle Job Notifier
+
+on:
+  # Run every 6 hours
+  schedule:
+    - cron: '0 * * * *'
+
+  # Allow manual execution
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      # 1. Checkout repository
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Setup Python
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      # 3. Install dependencies
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      # 4. Restore previous SQLite database
+      - name: Restore SQLite database
+        uses: dawidd6/action-download-artifact@v6
+        with:
+          workflow: job-notifier.yml
+          workflow_conclusion: success
+          name: sqlite-db
+          path: .
+          if_no_artifact_found: warn
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+
+      # 5. Run Oracle Job Notifier
+      - name: Run job notifier
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PYTHONUNBUFFERED: "1"
+        run: |
+          python main.py
+
+      # 6. Save SQLite database for the next run
+      - name: Save SQLite database
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sqlite-db
+          path: jobs.db
+          if-no-files-found: warn
+          retention-days: 90
